@@ -946,6 +946,7 @@ if __name__ == "__main__":
         peerDevVal: 'click for detail',
         peerDevDesc: 'Description',
         peerDevPort: 'Uplink Port',
+        peerDevDesc: 'description',
         localDevPort: 'Local Port',
         macAddress: 'MAC Address',
         ipAddress: 'IP Address',

@@ -1,6 +1,6 @@
 <template>
-  <div class="rack-container">
-    <div class="rack-title">
+  <div class="rack-container" :class="{ 'rack-container_readonly': readonly }" :style="containerStyle">
+    <div v-if="!hideTitle" class="rack-title">
       <ops-icon
         :type="titleData.icon"
         class="rack-title-icon"
@@ -12,7 +12,7 @@
       </span>
     </div>
 
-    <RackHeader :viewType="viewType" />
+    <RackHeader :viewType="viewType" :dense="denseHeader" />
 
     <div
       class="rack-container-main"
@@ -39,13 +39,14 @@
         <draggable
           filter=".undraggable"
           :list="unitList"
+          :disabled="readonly"
           @start="handleDraggableStart"
           @end="handleDraggableEnd"
         >
           <div
             v-for="(item, index) in unitList"
             :key="item.key"
-            :class="[item.type === 'gap' || item.abnormal ? 'undraggable' : '']"
+            :class="['rack-container-main-list-unit', item.type === 'gap' || item.abnormal ? 'undraggable' : '']"
           >
             <div
               v-if="item.type === 'device'"
@@ -56,7 +57,7 @@
               @click="clickDevice(item)"
             >
               <div
-                v-if="viewType === 'front'"
+                v-if="!readonly && viewType === 'front'"
                 class="rack-container-main-list-device-action"
               >
                 <div
@@ -83,6 +84,7 @@
                   {{ $t('cmdb.dcim.unitAbnormal') }}
                 </span>
                 <a-icon
+                  v-show="!readonly"
                   type="right"
                   class="rack-container-main-list-device-abnormal-icon"
                 />
@@ -94,14 +96,14 @@
                 :src="item.deviceImage[viewType]"
                 class="rack-device-image"
                 :style="{
-                  height: (unitHeight * item.unitCount - 6) + 'px'
+                  height: (unitHeight * item.unitCount - imagePadding) + 'px'
                 }"
               />
               <div
                 v-else
                 class="rack-device-image-rear"
                 :style="{
-                  height: (unitHeight * item.unitCount - 6) + 'px'
+                  height: (unitHeight * item.unitCount - imagePadding) + 'px'
                 }"
               />
 
@@ -186,7 +188,7 @@
               <div
                 class="rack-container-main-list-device-sider"
                 :style="{
-                  right: viewType === 'front' ? '-154px' : '-157px'
+                  right: siderOffset
                 }"
               >
                 <div
@@ -195,18 +197,18 @@
                   class="rack-container-main-list-device-name"
                   @click.stop="openDeviceDetail(nameItem)"
                 >
-                  <CIIcon size="14" :icon="nameItem.icon" />
-                  <span class="rack-container-main-list-device-name-text">{{ nameItem.name }}</span>
+                  <CIIcon :size="ciIconSize" :icon="nameItem.icon" />
+                  <span class="rack-container-main-list-device-name-text" :title="nameItem.name">{{ nameItem.name }}</span>
                 </div>
               </div>
             </div>
             <div
               v-if="item.type === 'gap'"
-              :class="['rack-container-main-list-gap', viewType === 'rear' ? 'rack-container-main-list-gap_rear' : '']"
+              :class="['rack-container-main-list-gap', viewType === 'rear' ? 'rack-container-main-list-gap_rear' : '', readonly ? 'rack-container-main-list-gap_readonly' : '']"
               :style="{
                 height: unitHeight + 'px'
               }"
-              @click="addDevice(index)"
+              @click="handleGapClick(index)"
             >
               <a-icon
                 type="plus-circle"
@@ -217,6 +219,18 @@
               >
                 {{ $t('cmdb.dcim.addDevice') }}
               </span>
+            </div>
+
+            <!-- 功率列：逐 U 渲染，空格位也画左侧分割线，使整条竖线连续 -->
+            <div
+              v-if="powerColWidth > 0"
+              class="rack-container-main-list-power"
+              :title="getPowerTitle(item)"
+            >
+              <span
+                v-if="item.type === 'device'"
+                class="rack-container-main-list-power-text"
+              >{{ getPowerText(item) }}</span>
             </div>
           </div>
         </draggable>
@@ -263,6 +277,7 @@ import CIIcon from '@/modules/cmdb/components/ciIcon/index.vue'
 import AbnormalModal from './abnormalModal.vue'
 import DeleteDeviceModal from './deleteDeviceModal.vue'
 import { DEVICE_CITYPE_NAME } from '../../../constants.js'
+import { getDevicePowerText, parsePositiveNumber } from '../../../utils/rackDevice.js'
 
 export default {
   name: 'RackUnitView',
@@ -293,14 +308,63 @@ export default {
     networkInterfaceData: {
       type: Object,
       default: () => {}
+    },
+    // 只读模式：禁用拖拽、隐藏移除/迁移与添加设备入口，用于机架前视图总览
+    readonly: {
+      type: Boolean,
+      default: false
+    },
+    // 单 U 高度，默认 24px（机架详情尺寸）
+    unitHeight: {
+      type: Number,
+      default: 24
+    },
+    // 机架整体宽度
+    rackWidth: {
+      type: Number,
+      default: 236
+    },
+    // 设备前/后视图图片宽度
+    deviceImageWidth: {
+      type: Number,
+      default: 195
+    },
+    // 设备名字号
+    nameFontSize: {
+      type: Number,
+      default: 12
+    },
+    // 设备名字列宽度
+    nameColWidth: {
+      type: Number,
+      default: 140
+    },
+    // 简化机架顶部散热孔渲染，避免大量 DOM 节点
+    denseHeader: {
+      type: Boolean,
+      default: false
+    },
+    // 隐藏前/后视图标题
+    hideTitle: {
+      type: Boolean,
+      default: false
+    },
+    // 功率列宽度，0 表示不展示功率列（机架详情保持原样）
+    powerColWidth: {
+      type: Number,
+      default: 0
+    },
+    // 功率文字字号
+    powerFontSize: {
+      type: Number,
+      default: 10
     }
   },
   data() {
     return {
       oldDraggableList: [],
       draggableDevice: {},
-      netPortImage,
-      unitHeight: 24
+      netPortImage
     }
   },
   computed: {
@@ -308,6 +372,56 @@ export default {
       return {
         icon: this.viewType === 'front' ? 'veops-front' : 'veops-rear',
         text: this.viewType === 'front' ? 'cmdb.dcim.frontView' : 'cmdb.dcim.rearView'
+      }
+    },
+    // 缩小尺寸时图片与单元格之间留白同步收窄，避免 1U 设备图片过小
+    imagePadding() {
+      return this.unitHeight >= 24 ? 6 : 4
+    },
+    // 机架左右侧板的单侧宽度，与 containerStyle 里的 --rack-side-width 保持一致
+    railWidth() {
+      return Math.max(3, Math.round(7 * this.unitHeight / 24))
+    },
+    siderOffset() {
+      // 前视图名字列紧贴机架右侧板；详情页（24px）仍是 14px，与改动前一致
+      const gap = this.viewType === 'front' ? this.railWidth * 2 : 17
+      return `${-(this.nameColWidth + gap)}px`
+    },
+    // 功率列定位：名字列右侧留 1px 作分割线
+    powerColRight() {
+      return `${-(this.nameColWidth + this.railWidth * 2 + 1 + this.powerColWidth)}px`
+    },
+    isCompact() {
+      return this.unitHeight < 24
+    },
+    ciIconSize() {
+      return Math.max(8, Math.round(this.nameFontSize * 0.9))
+    },
+    containerStyle() {
+      // 以机架详情的 24px 为基准等比换算，unitHeight=24 时所有值与原有样式一致
+      const scale = this.unitHeight / 24
+      const px = (base, min) => Math.max(min, Math.round(base * scale)) + 'px'
+
+      return {
+        width: this.rackWidth + 'px',
+        '--device-width': this.deviceImageWidth + 'px',
+        '--sider-width': this.nameColWidth + 'px',
+        '--name-font-size': this.nameFontSize + 'px',
+        '--name-line-height': this.isCompact ? this.unitHeight + 'px' : 'normal',
+        '--sider-gap': this.isCompact ? '0px' : '6px',
+        '--unit-col-width': px(17, 10),
+        '--unit-label-size': px(12, 7),
+        '--device-header-height': px(6, 2),
+        '--rack-side-width': px(7, 3),
+        '--rack-handle-width': px(21, 8),
+        '--rack-handle-height': px(57.6, 22),
+        '--rack-footer-height': px(12, 6),
+        '--rack-footer-dot': px(4, 2),
+        '--sider-padding-left': px(7, 3),
+        '--abnormal-text-size': px(14, 7),
+        '--power-col-width': this.powerColWidth + 'px',
+        '--power-col-right': this.powerColRight,
+        '--power-font-size': this.powerFontSize + 'px'
       }
     }
   },
@@ -371,10 +485,44 @@ export default {
       return nameList
     },
 
+    getPowerText(item) {
+      return getDevicePowerText(item)
+    },
+
+    getPowerTitle(item) {
+      if (!item || item.type !== 'device') {
+        return ''
+      }
+
+      const wattage = parsePositiveNumber(item.power_wattage)
+      if (!wattage) {
+        return ''
+      }
+
+      const count = parsePositiveNumber(item.power_count)
+      if (!count || count === 1) {
+        return `${Math.round(wattage)}W`
+      }
+
+      return `${Math.round(wattage)}W × ${Math.round(count)} = ${Math.round(wattage * count)}W`
+    },
+
     clickDevice(data) {
+      if (this.readonly) {
+        return
+      }
+
       if (data.abnormal) {
         this.$refs.abnormalModalRef.open(data)
       }
+    },
+
+    handleGapClick(index) {
+      if (this.readonly) {
+        return
+      }
+
+      this.addDevice(index)
     },
 
     removeDevice(item) {
@@ -418,7 +566,7 @@ export default {
 
     getPortStyle(port, portIndex, deviceItem) {
       const totalPorts = this.getDeviceNetworkPorts(deviceItem._id).length
-      const deviceHeight = this.unitHeight * deviceItem.unitCount - 6
+      const deviceHeight = this.unitHeight * deviceItem.unitCount - this.imagePadding
       const portSize = Math.min(Math.max(deviceHeight / totalPorts - 2, 8), 16)
 
       return {
@@ -432,7 +580,7 @@ export default {
 
 <style lang="less" scoped>
 .rack-container {
-  width: 236px;
+  flex-shrink: 0;
 
   .rack-title {
     width: 100%;
@@ -458,7 +606,7 @@ export default {
     width: 100%;
 
     &-left {
-      min-width: 17px;
+      min-width: var(--unit-col-width, 17px);
       flex-shrink: 0;
       z-index: 2;
 
@@ -466,7 +614,7 @@ export default {
         width: 100%;
         border-bottom: solid 1px rgba(116, 138, 171, 0.25);
         text-align: center;
-        font-size: 12px;
+        font-size: var(--unit-label-size, 12px);
         font-weight: 400;
         color: #FFFFFF;
       }
@@ -474,6 +622,35 @@ export default {
 
     &-list {
       width: 100%;
+
+      /* 每个 U 位的包裹层，供功率列绝对定位 */
+      &-unit {
+        position: relative;
+      }
+
+      &-power {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        right: var(--power-col-right, 0);
+        width: var(--power-col-width, 0);
+        box-sizing: border-box;
+        border-left: solid 1px #E5E6EB;
+        display: flex;
+        align-items: center;
+        padding-left: 3px;
+        overflow: hidden;
+
+        &-text {
+          font-size: var(--power-font-size, 10px);
+          line-height: 1.1;
+          color: #4E5969;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          letter-spacing: -0.2px;
+        }
+      }
 
       &-device {
         background-color: #2C2D31;
@@ -486,25 +663,25 @@ export default {
         position: relative;
 
         &-header {
-          width: 195px;
-          height: 6px;
-          clip-path: polygon(20px 0, 175px 0, 195px 100%, 0px 100%);
+          width: var(--device-width, 195px);
+          height: var(--device-header-height, 6px);
+          clip-path: polygon(10.3% 0, 89.7% 0, 100% 100%, 0% 100%);
           background-color: #5D6271;
         }
 
         .rack-device-image {
-          width: 195px;
+          width: var(--device-width, 195px);
           height: auto;
           max-height: calc(100% - 6px);
           object-fit: contain;
         }
         .rack-device-image-rear {
-          width: 195px;
+          width: var(--device-width, 195px);
           background-color: #2C2D31;
         }
         /* 保持原有img样式用于其他可能的图片 */
         img:not(.rack-device-image) {
-          width: 195px;
+          width: var(--device-width, 195px);
           height: 17px;
         }
 
@@ -604,7 +781,8 @@ export default {
 
           &-text {
             margin-left: 3px;
-            font-size: 12px;
+            font-size: var(--name-font-size, 12px);
+            line-height: var(--name-line-height, normal);
             font-weight: 400;
             color: #1D2129;
 
@@ -624,13 +802,13 @@ export default {
         &-sider {
           position: absolute;
           top: 0;
-          width: 140px;
+          width: var(--sider-width, 140px);
           height: 100%;
           display: flex;
           flex-direction: column;
           justify-content: center;
-          row-gap: 6px;
-          padding-left: 7px;
+          row-gap: var(--sider-gap, 6px);
+          padding-left: var(--sider-padding-left, 7px);
 
           &::after {
             content: "";
@@ -700,13 +878,13 @@ export default {
       position: relative;
 
       &-part-1 {
-        width: 7px;
+        width: var(--rack-side-width, 7px);
         height: 100%;
         border-right: solid 1px rgba(255, 255, 255, 0.33);
       }
 
       &-part-2 {
-        width: 7px;
+        width: var(--rack-side-width, 7px);
         height: 100%;
         background: linear-gradient(270deg, rgba(134, 144, 156, 0.00) 0%, rgba(69, 78, 89, 0.88) 100%);
         filter: blur(0.25px);
@@ -716,15 +894,46 @@ export default {
         position: absolute;
         top: 50%;
         left: 50%;
-        width: 21px;
-        height: 57.6px;
+        width: var(--rack-handle-width, 21px);
+        height: var(--rack-handle-height, 57.6px);
         transform: translate(-50%, -50%);
       }
     }
   }
 
+  // 只读模式：去掉一切新增/编辑入口的交互反馈
+  &_readonly {
+    .rack-container-main-list-gap {
+      cursor: default;
+
+      &:hover {
+        background-color: #EBEFF8;
+
+        .rack-container-main-list-gap-icon,
+        .rack-container-main-list-gap-text {
+          display: none;
+        }
+      }
+
+      &_rear:hover {
+        background-color: #CACDD9;
+      }
+    }
+
+    .rack-container-main-list-device_normal:hover {
+      .rack-container-main-list-device-action {
+        display: none;
+      }
+    }
+
+    .rack-container-main-list-device-abnormal-text {
+      font-size: var(--abnormal-text-size, 10px);
+      font-weight: 400;
+    }
+  }
+
   &-footer {
-    height: 12px;
+    height: var(--rack-footer-height, 12px);
     width: 100%;
     background-color: #86909C;
     border-bottom-left-radius: 4px;
@@ -735,9 +944,9 @@ export default {
     padding: 0px 14px;
 
     &-dot {
-      width: 4px;
-      height: 4px;
-      border-radius: 4px;
+      width: var(--rack-footer-dot, 4px);
+      height: var(--rack-footer-dot, 4px);
+      border-radius: var(--rack-footer-dot, 4px);
       background-color: #E8EBEE;
       border: solid 1px #FFFFFF;
       box-shadow: 3px 3px 7px 0px rgba(136, 150, 163, 0.58) inset, -3px -3px 7px 0px #FFF inset;

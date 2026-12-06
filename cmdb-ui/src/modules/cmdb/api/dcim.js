@@ -47,6 +47,14 @@ export function getDCIMRacks(id, params) {
   })
 }
 
+// 机房内所有机架的设备，按机架 id 分组，供机架前视图总览一次性加载
+export function getRoomRackDevices(id) {
+  return axios({
+    url: `/v0.1/dcim/server_room/${id}/rack_devices`,
+    method: 'GET'
+  })
+}
+
 export function postDevice(rackId, deviceId, data) {
   return axios({
     url: `/v0.1/dcim/rack/${rackId}/device/${deviceId}`,

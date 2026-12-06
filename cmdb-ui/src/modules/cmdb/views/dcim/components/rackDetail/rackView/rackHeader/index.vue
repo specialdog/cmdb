@@ -1,5 +1,5 @@
 <template>
-  <div class="rack-header">
+  <div class="rack-header" :class="{ 'rack-header_dense': dense }">
     <div class="rack-header-part-1">
       <div
         class="rack-header-part-1-line"
@@ -11,8 +11,9 @@
 
     <div
       class="rack-header-part-2"
+      :class="{ 'rack-header-part-2_dense': dense }"
       :style="{
-        padding: viewType === 'front' ? '0 8px' : '0 22px'
+        padding: viewType === 'front' ? (dense ? '0 6px' : '0 8px') : (dense ? '0 18px' : '0 22px')
       }"
     >
       <div
@@ -24,7 +25,7 @@
         <RackHeaderCircle/>
       </div>
 
-      <div class="rack-header-part-2-right">
+      <div v-if="!dense" class="rack-header-part-2-right">
         <div
           v-for="(item) in 300"
           :key="item"
@@ -48,6 +49,11 @@ export default {
     viewType: {
       type: String,
       default: 'front'
+    },
+    // 用渐变背景代替 300 个散热孔节点，供机架前视图总览批量渲染时使用
+    dense: {
+      type: Boolean,
+      default: false
     }
   }
 }
@@ -102,6 +108,34 @@ export default {
         height: 1px;
         background-color: #C8CDD2;
         flex-shrink: 0;
+      }
+    }
+
+    &_dense {
+      background-image:
+        radial-gradient(circle at 1px 1px, #C8CDD2 0.6px, transparent 0.7px),
+        radial-gradient(circle at 1px 1px, #C8CDD2 0.6px, transparent 0.7px);
+      background-size: 12px 5px, 12px 5px;
+      background-position: 0 6px, 6px 12px;
+      background-repeat: repeat;
+    }
+  }
+
+  // 总览页机架整体缩小，顶部结构同步收窄
+  &_dense {
+    .rack-header-part-1 {
+      height: 3px;
+      padding-top: 2px;
+    }
+
+    .rack-header-part-2 {
+      height: 9px;
+
+      &-left {
+        column-gap: 3px;
+        margin-right: 4px;
+        transform: scale(0.7);
+        transform-origin: left center;
       }
     }
   }

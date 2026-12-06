@@ -39,6 +39,7 @@
             <div
               v-for="(item) in layoutList"
               :key="item.value"
+              :title="$t(item.title)"
               :class="['dcim-main-layout-item', currentLayout === item.value ?'dcim-main-layout-item-active' : '']"
               @click="handleChangeLayout(item.value)"
             >
@@ -67,15 +68,24 @@
           :roomId="roomId"
           @openRackDetail="openRackDetail"
         />
-
-        <RackTable
-          v-if="currentLayout === 'table'"
-          :rackList="filterRackList"
-          :columns="columns"
-          :preferenceAttrList="preferenceAttrList"
-          :CITypeId="rackCITYpe.id"
-        />
       </div>
+
+      <a-modal
+        v-model="frontBoardVisible"
+        :width="'90vw'"
+        :footer="null"
+        :title="$t('cmdb.dcim.frontBoard')"
+        :bodyStyle="{ height: 'calc(100vh - 130px)', overflow: 'auto', padding: '0 12px 12px' }"
+        wrapClassName="dcim-front-board-modal"
+        destroyOnClose
+      >
+        <RackFrontBoard
+          :roomId="roomId"
+          :rackList="rackList"
+          :rackCITYpe="rackCITYpe"
+          @openRackDetail="openRackDetail"
+        />
+      </a-modal>
 
       <RackDetail
         ref="rackDetailRef"
@@ -93,11 +103,10 @@
 import _ from 'lodash'
 import { DCIM_TYPE } from '../../constants.js'
 import { getDCIMRacks } from '@/modules/cmdb/api/dcim.js'
-import { getCITableColumns } from '@/modules/cmdb/utils/helper'
 
 import DCIMStats from './dcimStats.vue'
 import RackGrid from './rackGrid.vue'
-import RackTable from './rackTable.vue'
+import RackFrontBoard from './rackFrontBoard.vue'
 import RackDetail from '../rackDetail/index.vue'
 
 export default {
@@ -105,7 +114,7 @@ export default {
   components: {
     DCIMStats,
     RackGrid,
-    RackTable,
+    RackFrontBoard,
     RackDetail
   },
   props: {
@@ -131,19 +140,22 @@ export default {
       searchValue: '',
       currentRackType: 'all',
       rackList: [],
-      columns: [],
 
       statsData: {},
 
       currentLayout: 'grid',
+      frontBoardVisible: false,
+      // 第二项已由「机架列表」改为「前视图总览」，点击直接打开弹窗
       layoutList: [
         {
           value: 'grid',
-          icon: 'veops-map_view'
+          icon: 'veops-map_view',
+          title: 'cmdb.dcim.rackLayoutGrid'
         },
         {
-          value: 'table',
-          icon: 'monitor-list_view'
+          value: 'front',
+          icon: 'veops-front',
+          title: 'cmdb.dcim.frontBoard'
         }
       ]
     }
@@ -243,24 +255,16 @@ export default {
         )
       })
 
-      this.getColumns(rackList)
-
       this.rackList = rackList
       this.statsData = res?.counter || {}
     },
 
-    getColumns(data) {
-      const width = this.$refs.rackMainRef.clientWidth - 50
-      const columns = getCITableColumns(data, this.preferenceAttrList, width)
-      columns.forEach((item) => {
-        if (item.editRender) {
-          item.editRender.enabled = false
-        }
-      })
-      this.columns = columns
-    },
-
     handleChangeLayout(value) {
+      if (value === 'front') {
+        this.openFrontBoard()
+        return
+      }
+
       if (this.currentLayout !== value) {
         this.currentLayout = value
       }
@@ -273,8 +277,12 @@ export default {
       })
     },
 
+    openFrontBoard() {
+      this.frontBoardVisible = true
+    },
+
     openRackDetail(data) {
-      this.$refs.rackDetailRef.open(data._id)
+      this.$refs.rackDetailRef.open(data?._id ?? data)
     }
   }
 }
@@ -372,6 +380,47 @@ export default {
     margin-bottom: 22px;
     height: 100%;
     overflow: auto;
+  }
+}
+</style>
+
+<style lang="less">
+// 前视图总览弹窗：尽量铺满，并整体上移（ant modal 默认 top: 100px，会显得偏下）
+.dcim-front-board-modal {
+  .ant-modal {
+    top: 18px;
+    padding-bottom: 0;
+  }
+
+  // 右侧与底部滚动条加粗加显眼（默认细灰条在缩放页面里几乎看不见）
+  .ant-modal-body {
+    scrollbar-width: auto;
+    scrollbar-color: #B4BBC6 #EEF0F3;
+    overscroll-behavior: contain;
+
+    &::-webkit-scrollbar {
+      width: 16px;
+      height: 16px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: #EEF0F3;
+      border-radius: 8px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: #B4BBC6;
+      border: 3px solid #EEF0F3;
+      border-radius: 8px;
+
+      &:hover {
+        background-color: #8F98A6;
+      }
+    }
+
+    &::-webkit-scrollbar-corner {
+      background: #EEF0F3;
+    }
   }
 }
 </style>

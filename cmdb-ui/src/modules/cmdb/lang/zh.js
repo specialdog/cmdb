@@ -950,7 +950,6 @@ if __name__ == "__main__":
         peerDevVal: '点击详情',
         peerDevDesc: '描述',
         peerDevPort: '上行端口',
-        peerDevDesc: '描述',
         localDevPort: '本端端口',
         macAddress: 'MAC地址',
         ipAddress: 'IP地址',

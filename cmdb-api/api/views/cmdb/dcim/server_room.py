@@ -41,3 +41,12 @@ class ServerRoomView(APIView):
         ServerRoomManager().delete(_id)
 
         return self.jsonify(ci_id=_id)
+
+
+class ServerRoomRackDeviceView(APIView):
+    url_prefix = "/dcim/server_room/<int:_id>/rack_devices"
+
+    def get(self, _id):
+        """返回机房内所有机架的设备（按机架 id 分组），供机架前视图总览一次性加载"""
+
+        return self.jsonify(result=ServerRoomManager.get_rack_devices(_id))

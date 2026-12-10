@@ -4,11 +4,13 @@
 import copy
 import datetime
 import json
+import re
 import redis_lock
 import threading
 from flask import abort
 from flask import current_app
 from flask_login import current_user
+from sqlalchemy import text
 from sqlalchemy.orm import aliased
 from werkzeug.exceptions import BadRequest
 
@@ -67,12 +69,46 @@ from api.tasks.cmdb import delete_id_filter
 PASSWORD_DEFAULT_SHOW = "******"
 
 
+_DB_ERR_HINTS = {
+    1045: "数据库认证失败",
+    1142: "数据库账号没有目标表的更新权限",
+    1146: "目标表不存在",
+    1264: "值超出目标列的取值范围",
+    1406: "值超出目标列的长度限制",
+    2003: "无法连接目标数据库",
+}
+
+
+VM_COLLECTION_SYNC = {
+    'enabled': True,
+    'ci_type': 'vserver',          # c_ci_types.name（虚拟机）
+    'match_attr': 'vm_name',       # c_attributes.name（虚机名）
+    'sync_attr': 'bu',             # c_attributes.name（单位）
+    'database': 'vm_collection',
+    'table': 'vm_inventory',
+    'match_col': 'vm_name',
+    'value_col': 'unit',
+    'const_cols': {'unit_by': 'cmdb'},   # 固定写入的常量列
+    'now_cols': ['unit_at'],             # 写入数据库当前时间的列
+    'sync_empty': True,                  # 单位被清空时也把目标列置空
+}
+
+
+def _db_error_reason(e):
+    orig = getattr(e, "orig", None)
+    args = getattr(orig, "args", None) or ()
+    code = args[0] if args and isinstance(args[0], int) else None
+    if code and code in _DB_ERR_HINTS:
+        return "{}（{}）".format(_DB_ERR_HINTS[code], code)
+    return str(orig or e)
+
+
 class CIManager(object):
     """ manage CI interface
     """
 
     def __init__(self):
-        pass
+        self.warnings = []
 
     @staticmethod
     def get_by_id(ci_id):
@@ -530,6 +566,7 @@ class CIManager(object):
         return ci.id
 
     def update(self, ci_id, _is_admin=False, ticket_id=None, _sync=False, reference_by=None, **ci_dict):
+        self.warnings = []
         now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         ci = self.confirm_ci_existed(ci_id)
         ci_type = ci.ci_type
@@ -606,6 +643,9 @@ class CIManager(object):
         u = UserCache.get(current_user.uid)
         ci.update(updated_at=now, updated_by=u and u.nickname)
 
+        # CI 主数据已写库提交，再把配置指定的属性回写到外部库表（仅命中的 CI 类型）
+        self.warnings = self._sync_attr_to_external(ci, ci_type, ci_dict) or []
+
         if record_id or has_dynamic:  # has changed
             if not _sync:
                 ci_cache.apply_async(args=(ci_id, OperateType.UPDATE, record_id), queue=CMDB_QUEUE)
@@ -621,6 +661,114 @@ class CIManager(object):
 
         u = UserCache.get(current_user.uid)
         ci.update(updated_at=now, updated_by=u and u.nickname)
+
+    def _sync_attr_to_external(self, ci, ci_type, ci_dict):
+        """把指定 CI 类型的某个属性回写到外部库表。
+
+        由 settings.VM_COLLECTION_SYNC 配置驱动，两道闸门：
+          1. CI 类型 name 必须命中 conf['ci_type']，其它类型（物理机等）直接返回；
+          2. 本次提交必须包含 sync_attr。
+        命中即用提交的新值写目标表，不比对旧值。
+        返回给页面提示的文案列表，任何失败都不影响 CI 主流程。
+        """
+        warnings = []
+        match_value = ""
+        try:
+            conf = VM_COLLECTION_SYNC
+            # 入口留痕：排查「改了单位但目标表不动」时先看这条日志
+            current_app.logger.info(
+                "[vm_collection] check: enabled=%s ci_type=%s(%s) submit=%s",
+                bool(conf.get("enabled")), getattr(ci_type, "name", None), getattr(ci_type, "id", None),
+                sorted(ci_dict.keys()))
+            if not conf.get("enabled"):
+                return warnings
+
+            required = ("ci_type", "match_attr", "sync_attr", "table", "match_col", "value_col")
+            missing = [k for k in required if not conf.get(k) or str(conf[k]).startswith("<")]
+            if missing:
+                current_app.logger.error(
+                    "[vm_collection] VM_COLLECTION_SYNC 配置不完整或仍是占位符，缺少: %s，已跳过同步", missing)
+                return warnings
+
+            if ci_type is None or ci_type.name != conf.get("ci_type"):
+                current_app.logger.warning(
+                    "[vm_collection] skip: ci_type 不匹配，配置=%s 实际=%s",
+                    conf.get("ci_type"), getattr(ci_type, "name", None))
+                return warnings
+
+            sync_attr = conf.get("sync_attr")
+            match_attr = conf.get("match_attr")
+            if not sync_attr or not match_attr or sync_attr not in ci_dict:
+                current_app.logger.warning(
+                    "[vm_collection] skip: 本次提交未包含 %s，submit=%s", sync_attr, sorted(ci_dict.keys()))
+                return warnings
+
+            new_value = ci_dict.get(sync_attr)
+            if isinstance(new_value, (list, tuple)):
+                new_value = new_value[0] if new_value else ""
+            new_value = "" if new_value is None else str(new_value).strip()
+            if not new_value and not conf.get("sync_empty"):
+                current_app.logger.warning("[vm_collection] skip: 单位为空且未开启 sync_empty")
+                return warnings
+
+            # 匹配值：本次提交带了就用，没带（单字段编辑只提交 bu）再查一次库。
+            # 此时 CI 已提交，但 vm_name 不会被本流程修改，查到即当前值。
+            match_value = ci_dict.get(match_attr)
+            if match_value is None:
+                current = self.get_ci_by_id_from_db(ci.id, fields=[match_attr], need_children=False)
+                match_value = current.get(match_attr)
+            if isinstance(match_value, (list, tuple)):
+                match_value = match_value[0] if match_value else ""
+            match_value = str(match_value or "").strip()
+            if not match_value:
+                warnings.append("虚机名为空，未同步单位到 vm_inventory")
+                return warnings
+
+            database = conf.get("database", "vm_collection")
+            table = conf.get("table")
+            value_col = conf.get("value_col")
+            match_col = conf.get("match_col")
+            const_cols = conf.get("const_cols") or {}
+            now_cols = conf.get("now_cols") or []
+
+            # 库名/表名/列名来自配置，拼接前做白名单校验，避免写错或注入
+            idents = [database, table, value_col, match_col] + list(const_cols.keys()) + list(now_cols)
+            bad = [i for i in idents if not re.match(r"^[A-Za-z0-9_]+$", str(i or ""))]
+            if bad:
+                current_app.logger.error("[vm_collection] 非法的库/表/列名，已跳过同步: %s", bad)
+                warnings.append("同步配置有误（库/表/列名不合法），单位未同步到 vm_inventory")
+                return warnings
+
+            sets = ["`{0}` = :value".format(value_col)]
+            params = {"value": new_value, "match": match_value}
+            for col, const in const_cols.items():
+                sets.append("`{0}` = :const_{0}".format(col))
+                params["const_{}".format(col)] = const
+            for col in now_cols:
+                sets.append("`{0}` = NOW()".format(col))
+
+            sql = "UPDATE `{db}`.`{tb}` SET {sets} WHERE `{key}` = :match".format(
+                db=database, tb=table, sets=", ".join(sets), key=match_col)
+
+            with db.engine.begin() as conn:
+                ret = conn.execute(text(sql), params)
+
+            if ret.rowcount == 0:
+                current_app.logger.warning(
+                    "[vm_collection] no row matched: %s.%s %s=%s", database, table, match_col, match_value)
+                warnings.append(
+                    "单位已保存到 CMDB，但 vm_inventory 中没有 vm_name 为「{}」的记录".format(match_value))
+            else:
+                current_app.logger.info(
+                    "[vm_collection] synced %s.%s: %s=%r -> %s=%r, rowcount=%d",
+                    database, table, match_col, match_value, value_col, new_value, ret.rowcount)
+
+        except Exception as e:
+            current_app.logger.error(
+                "[vm_collection] sync failed, %s=%s, error: %s", match_value, e, exc_info=True)
+            warnings.append("单位已保存到 CMDB，但同步 vm_inventory 失败：{}".format(_db_error_reason(e)))
+
+        return warnings
 
     @staticmethod
     def update_unique_value(ci_id, unique_name, unique_value):

@@ -1,4 +1,4 @@
-# -*- coding:utf-8 -*- 
+# -*- coding:utf-8 -*-
 
 import time
 
@@ -120,7 +120,7 @@ class CIView(APIView):
                                 ticket_id=ticket_id,
                                 **ci_dict)
 
-        return self.jsonify(ci_id=ci_id)
+        return self.jsonify(ci_id=ci_id, warnings=manager.warnings or [])
 
     @has_perm_for_ci("ci_id", ResourceTypeEnum.CI, PermEnum.DELETE, CIManager.get_type)
     def delete(self, ci_id):

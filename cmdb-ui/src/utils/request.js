@@ -72,7 +72,12 @@ service.interceptors.request.use(config => {
 
 // response interceptor
 service.interceptors.response.use((response) => {
-  return response.data
+  const data = response.data
+  // 后端把「主数据已保存、但外部同步失败」的原因放在 warnings 里，这里统一提示
+  if (data && Array.isArray(data.warnings) && data.warnings.length) {
+    data.warnings.forEach((w) => message.warning(w, 6))
+  }
+  return data
 }, err)
 
 const installer = {

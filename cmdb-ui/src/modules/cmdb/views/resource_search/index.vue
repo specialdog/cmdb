@@ -230,6 +230,7 @@ import { searchAttributes, getCITypeAttributesByTypeIds, getCITypeAttributesById
 import { getCITypes, getCIType } from '../../api/CIType'
 import { getSubscribeAttributes } from '../../api/preference'
 import { getCITableColumns } from '../../utils/helper'
+import { excludeOfflineCIs } from '../../utils/offline'
 import EditAttrsPopover from '../ci/modules/editAttrsPopover.vue'
 import PasswordField from '../../components/passwordField/index.vue'
 import BatchDownload from '../../components/batchDownload/batchDownload.vue'
@@ -617,7 +618,12 @@ export default {
           jsonAttrList.push(key)
         }
       })
-      const data = _.cloneDeep(this.instanceList)
+      const data = excludeOfflineCIs(_.cloneDeep(this.instanceList))
+      // 已下线设备不参与导出
+      if (!data.length) {
+        this.$message.warning(this.$t('cmdb.ci.noExportableData'))
+        return
+      }
       this.$refs.xTable.exportData({
         filename,
         type,

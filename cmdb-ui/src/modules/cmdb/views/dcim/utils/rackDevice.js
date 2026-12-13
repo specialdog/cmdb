@@ -5,6 +5,7 @@ import {
   STORAGE_CITYPE_MANUFACTURER,
   DEVICE_CITYPE_NAME
 } from '../constants.js'
+import { isOfflineCI } from '../../../utils/offline'
 
 /**
  * 解析设备前/后视图图片
@@ -165,10 +166,20 @@ export function decorateDeviceList(deviceList, CITypeRelations = []) {
 
 /**
  * 按 U 位把设备堆叠成机架单元列表
- * @returns {{ unitList: Array, countList: Array }}
+ *
+ * 已下线（offline=true）设备不占 U 位：单独放进 offlineList 返回，
+ * 不参与 U 位堆叠、异常合并与功率统计，避免它把同 U 位的正常设备吞进异常块。
+ *
+ * @returns {{ unitList: Array, countList: Array, offlineList: Array }}
  */
 export function buildRackUnitList({ rackData = {}, deviceList = [], CITypeRelations = [] }) {
-  const _deviceList = decorateDeviceList(deviceList, CITypeRelations)
+  const allDeviceList = decorateDeviceList(deviceList, CITypeRelations)
+
+  const offlineList = allDeviceList.filter((device) => isOfflineCI(device))
+  // u_start 缺失 / 为 0 的设备视为未分配 U 位，同样不参与占位（0 会把 U1、U2 的设备误并成异常）
+  const _deviceList = allDeviceList
+    .filter((device) => !isOfflineCI(device) && Number(device.u_start) > 0)
+    .sort((a, b) => Number(a.u_start) - Number(b.u_start))
 
   // 建立设备 map, 并处理 U 位异常情况
   const deviceMap = {}
@@ -232,6 +243,7 @@ export function buildRackUnitList({ rackData = {}, deviceList = [], CITypeRelati
 
   return {
     unitList: _.reverse(unitList),
-    countList: Array.from({ length: uCount }, (_, i) => uCount - i)
+    countList: Array.from({ length: uCount }, (_, i) => uCount - i),
+    offlineList
   }
 }

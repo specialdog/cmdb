@@ -728,7 +728,8 @@ if __name__ == "__main__":
         offlineConfirmTip: 'Are you sure you want to set this device offline?',
         ciName: 'CI Instance',
         offlineReason: 'Offline Reason',
-        offlineReasonPlaceholder: 'Please enter the offline reason'
+        offlineReasonPlaceholder: 'Please enter the offline reason',
+        noExportableData: 'All selected CIs are offline, nothing to export'
     },
     serviceTree: {
         remove: 'Remove',

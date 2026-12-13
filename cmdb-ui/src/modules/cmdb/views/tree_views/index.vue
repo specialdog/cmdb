@@ -234,6 +234,7 @@ import {
 import { searchCI, updateCI, deleteCI } from '@/modules/cmdb/api/ci'
 import { getCITypes } from '@/modules/cmdb/api/CIType'
 import { getCITableColumns } from '../../utils/helper'
+import { excludeOfflineCIs } from '../../utils/offline'
 import SearchForm from '../../components/searchForm/SearchForm.vue'
 import SubscribeSetting from '../../components/subscribeSetting/subscribeSetting'
 import SplitPane from '@/components/SplitPane'
@@ -818,10 +819,15 @@ export default {
         const _find = this.currentAttrList.find((attr) => attr.name === key)
         if (_find && _find.value_type === '6') jsonAttrList.push(key)
       })
-      const data = _.cloneDeep([
+      const data = excludeOfflineCIs(_.cloneDeep([
         ...this.$refs.xTable.getVxetableRef().getCheckboxReserveRecords(),
         ...this.$refs.xTable.getVxetableRef().getCheckboxRecords(true),
-      ])
+      ]))
+      // 已下线设备不参与导出
+      if (!data.length) {
+        this.$message.warning(this.$t('cmdb.ci.noExportableData'))
+        return
+      }
       this.$refs.xTable.getVxetableRef().exportData({
         filename,
         type,

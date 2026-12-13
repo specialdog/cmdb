@@ -148,6 +148,7 @@ import { getCITypeAttributesById } from '@/modules/cmdb/api/CITypeAttr'
 import { roleHasPermissionToGrant } from '@/modules/acl/api/permission'
 import { searchResourceType } from '@/modules/acl/api/resource'
 import { getCITableColumns } from '../../utils/helper'
+import { excludeOfflineCIs } from '../../utils/offline'
 import { intersection } from '@/utils/functions/set'
 import BatchDownload from '../../components/batchDownload/batchDownload.vue'
 import PreferenceSearch from '../../components/preferenceSearch/preferenceSearch.vue'
@@ -427,10 +428,15 @@ export default {
         const _find = this.attrList.find((attr) => attr.name === key)
         if (_find && _find.value_type === '6') jsonAttrList.push(key)
       })
-      const data = _.cloneDeep([
+      const data = excludeOfflineCIs(_.cloneDeep([
         ...this.$refs.xTable.getVxetableRef().getCheckboxReserveRecords(),
         ...this.$refs.xTable.getVxetableRef().getCheckboxRecords(true),
-      ])
+      ]))
+      // 已下线设备不参与导出
+      if (!data.length) {
+        this.$message.warning(this.$t('cmdb.ci.noExportableData'))
+        return
+      }
       this.$refs.xTable.getVxetableRef().exportData({
         filename,
         type,

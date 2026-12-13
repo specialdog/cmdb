@@ -78,6 +78,7 @@
 import { getRoomRackDevices, loadLayout } from '@/modules/cmdb/api/dcim'
 import { getCITypeChildren } from '@/modules/cmdb/api/CITypeRelation'
 import { buildRackUnitList, getDeviceTotalPower } from '../../utils/rackDevice.js'
+import { excludeOfflineCIs } from '../../../../utils/offline'
 
 import RackUnitView from '../rackDetail/rackView/rackUnitView.vue'
 import CIDetailDrawer from '@/modules/cmdb/views/ci/modules/ciDetailDrawer.vue'
@@ -381,6 +382,9 @@ export default {
           .slice()
           .sort((a, b) => (a.u_start || 0) - (b.u_start || 0))
 
+        // 已下线设备不占 U 位、不计功率，只按在架设备计算
+        const activeDeviceList = excludeOfflineCIs(deviceList)
+
         const { unitList, countList } = buildRackUnitList({
           rackData: rack,
           deviceList,
@@ -389,14 +393,14 @@ export default {
 
         map[rack._id] = { unitList, countList }
 
-        // 已占用 U 数按实际渲染出来的设备块累加（异常 U 位已合并，不会重复计）
+        // 已占用 U 数按实际渲染出来的设备块累加（离线设备不进 unitList，异常 U 位已合并）
         const usedU = unitList.reduce(
           (acc, cur) => acc + (cur.type === 'device' ? cur.unitCount : 0),
           0
         )
 
-        // 总功率按设备全量累加（含被合并进异常 U 位的设备）
-        const totalPower = deviceList.reduce((acc, cur) => acc + getDeviceTotalPower(cur), 0)
+        // 总功率只累加在架设备（含被合并进异常 U 位的设备）
+        const totalPower = activeDeviceList.reduce((acc, cur) => acc + getDeviceTotalPower(cur), 0)
 
         stats[rack._id] = { usedU, totalPower }
       })

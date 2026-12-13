@@ -728,6 +728,7 @@ if __name__ == "__main__":
         ciName: 'CI实例',
         offlineReason: '下架原因',
         offlineReasonPlaceholder: '请输入下架原因',
+        noExportableData: '所选数据均为已下线设备，无可导出内容',
     },
     serviceTree: {
         remove: '移除',

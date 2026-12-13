@@ -578,6 +578,9 @@ class CIManager(object):
 
         raw_dict = copy.deepcopy(ci_dict)
 
+        # DCIM: 设备 offline 变更必须同步 U 位语义，所有写路径（详情开关 / 行内编辑 / 批量更新 / 导入）都会经过这里
+        offline_rack_id = self._dcim_offline_guard(ci, ci_dict)
+
         ci_attr2type_attr = {type_attr.attr_id: type_attr for type_attr, _ in attrs}
         unique_name = None
         for _, attr in attrs:
@@ -661,6 +664,46 @@ class CIManager(object):
 
         u = UserCache.get(current_user.uid)
         ci.update(updated_at=now, updated_by=u and u.nickname)
+
+        if offline_rack_id:
+            self._refresh_rack_free_u_count(offline_rack_id)
+
+    @staticmethod
+    def _dcim_offline_guard(ci, ci_dict):
+        """DCIM: 设备 offline 变更时同步 U 位语义。
+
+        - offline=true  -> u_start 置为哨兵值 0（未分配 U 位），设备不再占用机架 U 位
+        - offline=false -> 只置 offline，U 位由机架视图重新分配
+        用 0 而不是 NULL，是为了兼容 u_start 被配置为必填的部署（None 会被 required 校验 400）。
+        返回设备所属机架 id（未挂机架返回 None），供写库后重算 free_u_count。
+        """
+        from api.lib.cmdb.dcim.const import is_offline
+        from api.lib.cmdb.dcim.const import RackBuiltinAttributes
+        from api.lib.cmdb.dcim.const import U_START_UNASSIGNED
+        from api.lib.cmdb.dcim.rack import RackManager
+
+        if RackBuiltinAttributes.OFFLINE not in ci_dict:
+            return None
+
+        try:
+            rack_id = RackManager.get_rack_id_by_device(ci.id)
+            # 只处理真正挂在机架上的设备，机架/机房自身的 offline 不受影响
+            if rack_id and is_offline(ci_dict.get(RackBuiltinAttributes.OFFLINE)):
+                ci_dict[RackBuiltinAttributes.U_START] = U_START_UNASSIGNED
+
+            return rack_id
+        except Exception as e:
+            current_app.logger.warning("[dcim] handle offline for ci %s fail: %s", ci.id, e)
+            return None
+
+    @staticmethod
+    def _refresh_rack_free_u_count(rack_id):
+        """DCIM: 设备下线后重算机架可用 U 数；失败不影响 CI 主流程"""
+        try:
+            from api.lib.cmdb.dcim.rack import RackManager
+            RackManager.refresh_free_u_count(rack_id)
+        except Exception as e:
+            current_app.logger.warning("[dcim] refresh rack %s free_u_count fail: %s", rack_id, e)
 
     def _sync_attr_to_external(self, ci, ci_type, ci_dict):
         """把指定 CI 类型的某个属性回写到外部库表。

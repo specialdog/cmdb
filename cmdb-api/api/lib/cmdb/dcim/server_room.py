@@ -5,13 +5,16 @@ import itertools
 
 from flask import abort
 
+from api.lib.cmdb.cache import AttributeCache
 from api.lib.cmdb.cache import CITypeCache
 from api.lib.cmdb.ci import CITypeRelationManager
 from api.lib.cmdb.const import BuiltinModelEnum
 from api.lib.cmdb.dcim.base import DCIMBase
+from api.lib.cmdb.dcim.const import is_offline
 from api.lib.cmdb.dcim.const import RackBuiltinAttributes
 from api.lib.cmdb.resp_format import ErrFormat
 from api.lib.cmdb.search.ci.db.search import Search as SearchFromDB
+from api.lib.cmdb.utils import TableMap
 from api.models.cmdb import CI
 from api.models.cmdb import CIRelation
 
@@ -53,10 +56,38 @@ class ServerRoomManager(DCIMBase):
                              i.get(RackBuiltinAttributes.FREE_U_COUNT))
         counter["u_count"] = u_count
         counter["u_used_count"] = u_count - free_u_count
-        counter["device_count"] = CIRelation.get_by(only_query=True).filter(
-            CIRelation.first_ci_id.in_(rack_ids)).count()
+        counter["device_count"] = ServerRoomManager.count_active_devices(rack_ids)
 
         return counter, response
+
+    @staticmethod
+    def count_active_devices(rack_ids):
+        """机架下的在架设备数：按设备去重，排除已下线（offline=true）设备。
+
+        离线设备的机架关系不会删除（只清 u_start），所以这里不能按关系条数直接 count，
+        需要一次性取出 offline 属性值再减掉，避免逐台查询。
+        """
+        if not rack_ids:
+            return 0
+
+        relations = CIRelation.get_by(only_query=True).filter(
+            CIRelation.first_ci_id.in_(rack_ids)).with_entities(CIRelation.second_ci_id).all()
+        device_ids = {i[0] for i in relations if i[0]}
+        if not device_ids:
+            return 0
+
+        offline_attr = AttributeCache.get(RackBuiltinAttributes.OFFLINE)
+        if offline_attr is None:
+            return len(device_ids)
+
+        table = TableMap(attr=offline_attr).table
+        rows = table.get_by(only_query=True).filter(
+            table.attr_id == offline_attr.id,
+            table.ci_id.in_(list(device_ids))).with_entities(table.ci_id, table.value).all()
+
+        offline_ids = {ci_id for ci_id, value in rows if is_offline(value)}
+
+        return len(device_ids - offline_ids)
 
     @staticmethod
     def get_rack_ids(room_id):

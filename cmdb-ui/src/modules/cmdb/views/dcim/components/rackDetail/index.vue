@@ -110,6 +110,7 @@ import { deleteDCIM } from '@/modules/cmdb/api/dcim.js'
 import { getCITypeChildren } from '@/modules/cmdb/api/CITypeRelation'
 import { searchCIRelation } from '@/modules/cmdb/api/CIRelation'
 import { searchCI2 } from '@/modules/cmdb/api/ci'
+import { excludeOfflineCIs } from '@/modules/cmdb/utils/offline'
 
 import RackView from './rackView/index.vue'
 import RackGroupAttr from './rackGroupAttr/index.vue'
@@ -166,7 +167,8 @@ export default {
       return [
         {
           name: 'cmdb.dcim.deviceCount',
-          value: this.deviceList?.length || 0
+          // 只统计在架设备，已下线（offline=true）的设备不占 U 位也不计入设备数
+          value: excludeOfflineCIs(this.deviceList).length
         },
         {
           name: 'cmdb.dcim.unitCount',

@@ -1,4 +1,4 @@
-# -*- coding:utf-8 -*- 
+# -*- coding:utf-8 -*-
 
 from __future__ import unicode_literals
 
@@ -89,7 +89,7 @@ QUERY_UNION_CI_ATTRIBUTE_IS_NULL = """
 
 QUERY_CI_BY_NO_ATTR = """
 SELECT *
-FROM 
+FROM
     (SELECT c_value_index_texts.ci_id
     FROM c_value_index_texts
     WHERE c_value_index_texts.value LIKE "{0}"
@@ -114,7 +114,7 @@ GROUP BY  {1}.ci_id
 
 QUERY_CI_BY_NO_ATTR_IN = """
 SELECT *
-FROM 
+FROM
     (SELECT c_value_index_texts.ci_id
     FROM c_value_index_texts
     WHERE c_value_index_texts.value in ({0})) AS {1}
@@ -123,20 +123,22 @@ GROUP BY {1}.ci_id
 
 QUERY_CI_BY_IP_RANGE = """
 SELECT *
-FROM 
+FROM
     (SELECT c_value_index_texts.ci_id
     FROM c_value_index_texts
     WHERE c_value_index_texts.value LIKE "{0}"
     UNION
     SELECT c_value_index_texts.ci_id
     FROM c_value_index_texts
-    WHERE INET_ATON("{1}") BETWEEN
+    WHERE c_value_index_texts.value LIKE '%.%.%.%'
+      AND INET_ATON("{1}") BETWEEN
       INET_ATON(SUBSTRING_INDEX(c_value_index_texts.value, '-', 1)) AND
       INET_ATON(SUBSTRING_INDEX(c_value_index_texts.value, '-', -1))
     UNION
     SELECT c_value_index_texts.ci_id
     FROM c_value_index_texts
-    WHERE INET_ATON("{1}") BETWEEN
+    WHERE c_value_index_texts.value LIKE '%.%.%.%'
+      AND INET_ATON("{1}") BETWEEN
       INET_ATON(SUBSTRING_INDEX(c_value_index_texts.value, '-', 1)) AND
       INET_ATON(CONCAT(SUBSTRING_INDEX(c_value_index_texts.value, '.', 3), '.', SUBSTRING_INDEX(c_value_index_texts.value, '-', -1))))
     AS {2}

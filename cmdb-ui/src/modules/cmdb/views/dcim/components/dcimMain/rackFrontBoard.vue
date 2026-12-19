@@ -75,7 +75,7 @@
 </template>
 
 <script>
-import { getRoomRackDevices, loadLayout } from '@/modules/cmdb/api/dcim'
+import { getRoomRackDevices } from '@/modules/cmdb/api/dcim'
 import { getCITypeChildren } from '@/modules/cmdb/api/CITypeRelation'
 import { buildRackUnitList, getDeviceTotalPower } from '../../utils/rackDevice.js'
 import { excludeOfflineCIs } from '../../../../utils/offline'
@@ -113,8 +113,13 @@ export default {
       type: String,
       default: ''
     },
-    // 总览不参与搜索/类型筛选，始终展示机房全量机架
+    // 总览只看当前布局页，rackList 由父组件按当前页筛选后传入
     rackList: {
+      type: Array,
+      default: () => []
+    },
+    // 当前布局页坐标：[{ rackName, x, y }]
+    rackPositions: {
       type: Array,
       default: () => []
     },
@@ -138,8 +143,6 @@ export default {
       rackUnitMap: {},
       // 机架 id -> { usedU, totalPower }，用于卡片头部的已占用 U 数与总功率
       rackStats: {},
-      // 机架名称 -> { x, y }，来自机房布局（layoutData.rackPositions）
-      rackPositions: {},
       loading: false,
       fallbackColCount: 4,
       loadToken: 0,
@@ -147,6 +150,22 @@ export default {
     }
   },
   computed: {
+    // 机架名称 -> { x, y }
+    positionMap() {
+      const map = {}
+      ;(this.rackPositions || []).forEach((item) => {
+        if (!item?.rackName) {
+          return
+        }
+        const x = Number(item.x)
+        const y = Number(item.y)
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          map[item.rackName] = { x, y }
+        }
+      })
+      return map
+    },
+
     // 每个机架算出行/列，列行都做「名次压缩」，避免坐标跳跃产生大片空白，
     // 同时保留谁在谁左边、谁和谁同一排的相对关系
     boardCells() {
@@ -159,7 +178,7 @@ export default {
       const withoutPos = []
 
       list.forEach((rack) => {
-        const pos = this.rackPositions[rack.name]
+        const pos = this.positionMap[rack.name]
         const x = Number(pos?.x)
         const y = Number(pos?.y)
 
@@ -225,11 +244,6 @@ export default {
     }
   },
   watch: {
-    roomId(roomId, oldRoomId) {
-      if (oldRoomId && oldRoomId !== roomId) {
-        this.rackPositions = {}
-      }
-    },
     rackList: {
       immediate: true,
       handler(list) {
@@ -301,12 +315,6 @@ export default {
       this.$nextTick(this.updateFallbackColCount)
 
       try {
-        // 先拿布局坐标，保证首帧就是正确的位置
-        await this.loadRackLayout()
-        if (token !== this.loadToken) {
-          return
-        }
-
         if (!this.CITypeRelations.length && this.rackCITYpe?.id) {
           const CITypeRes = await getCITypeChildren(this.rackCITYpe.id)
           this.CITypeRelations = CITypeRes?.children || []
@@ -329,30 +337,6 @@ export default {
         if (token === this.loadToken) {
           this.loading = false
         }
-      }
-    },
-
-    async loadRackLayout() {
-      if (!this.roomId) {
-        this.rackPositions = {}
-        return
-      }
-
-      try {
-        const res = await loadLayout({ layoutName: this.roomId })
-        const positions = res?.layout?.layoutData?.rackPositions || []
-        const map = {}
-
-        positions.forEach((item) => {
-          if (item?.rackName) {
-            map[item.rackName] = { x: Number(item.x) || 0, y: Number(item.y) || 0 }
-          }
-        })
-
-        this.rackPositions = map
-      } catch (error) {
-        console.log('load rack layout fail', error)
-        this.rackPositions = {}
       }
     },
 

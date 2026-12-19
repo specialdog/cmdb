@@ -2,22 +2,33 @@
   <div class="rack-grid" :style="containerStyle">
     <div class="rack-grid-toolbar">
       <a-button
+        class="rack-grid-toolbar-add"
+        :disabled="!unassignedRackList.length"
+        @click="openAddRacksModal"
+      >
+        <a-icon type="plus" />
+        {{ $t('cmdb.dcim.addFromUnassigned') }}
+        <span v-if="unassignedRackList.length" class="rack-grid-toolbar-add-count">
+          {{ unassignedRackList.length }}
+        </span>
+      </a-button>
+      <a-button
         type="primary"
-        @click="saveLayoutData"
-        :loading="isLoading"
+        @click="$emit('save')"
+        :loading="isSaving"
         :disabled="!hasUnsavedChanges"
       >
-        <a-icon type="save" />保存布局</a-button>
+        <a-icon type="save" />{{ $t('cmdb.dcim.saveLayout') }}</a-button>
     </div>
     <!-- 加载状态 -->
-    <div v-if="isWaitingLayout" class="rack-grid-loading">
+    <div v-if="layoutLoading" class="rack-grid-loading">
       <a-spin size="large" />
-      <div class="loading-text">正在加载布局...</div>
+      <div class="loading-text">{{ $t('cmdb.dcim.loadingLayout') }}</div>
     </div>
     <template v-else-if="rackList.length">
       <vue-draggable-resizable
         v-for="(item, index) in rackList"
-        :key="`rack-${index}-${item.id || item.name}`"
+        :key="`rack-${item._id || item.name}`"
         :x="getItemPosition(item, index).x"
         :y="getItemPosition(item, index).y"
         :w="100"
@@ -28,7 +39,6 @@
         :handles="[]"
         :resizable="false"
         class="rack-draggable-wrapper"
-        @dragging="(x, y) => onDragging(x, y, index)"
         @dragstop="(x, y) => onDragStop(x, y, index)"
       >
         <div class="rack-grid-item">
@@ -45,6 +55,15 @@
               {{ $t('cmdb.dcim.unitAbnormal') }}
             </span>
           </div>
+
+          <a-tooltip :title="$t('cmdb.dcim.removeFromPage')">
+            <a-icon
+              type="close-circle"
+              class="rack-grid-item-remove"
+              @click.stop="$emit('removeRack', item.name)"
+              @mousedown.stop
+            />
+          </a-tooltip>
 
           <div class="rack-grid-item-header">
             <a-tooltip :title="item.name">
@@ -108,17 +127,67 @@
       </vue-draggable-resizable>
     </template>
 
-    <div v-else class="rack-grid-null">
-      <img class="rack-grid-null-img" :src="require(`@/assets/data_empty.png`)">
-      <div class="rack-grid-null-text">{{ $t('noData') }}</div>
+    <div v-else class="rack-grid-empty">
+      <img class="rack-grid-empty-img" :src="require(`@/assets/data_empty.png`)">
+      <div class="rack-grid-empty-text">{{ $t('cmdb.dcim.emptyLayoutPageTip') }}</div>
+      <a-button
+        v-if="unassignedRackList.length"
+        type="primary"
+        @click="openAddRacksModal"
+      >
+        <a-icon type="plus" />
+        {{ $t('cmdb.dcim.addFromUnassigned') }}
+      </a-button>
     </div>
+
+    <a-modal
+      v-model="addRackModalVisible"
+      :title="$t('cmdb.dcim.addRacksModalTitle')"
+      :width="480"
+      :bodyStyle="{ paddingTop: '8px' }"
+      @cancel="closeAddRacksModal"
+    >
+      <a-input-search
+        v-model="modalSearchValue"
+        :placeholder="$t('cmdb.dcim.searchUnassignedRack')"
+        allowClear
+      />
+      <div class="rack-grid-add-list">
+        <div
+          v-for="rack in filteredUnassignedRacks"
+          :key="rack._id || rack.name"
+          class="rack-grid-add-item"
+          :class="{ 'rack-grid-add-item-active': selectedRackNames.includes(rack.name) }"
+          @click="toggleRackName(rack.name)"
+        >
+          <a-checkbox
+            :checked="selectedRackNames.includes(rack.name)"
+            @click.stop
+            @change="toggleRackName(rack.name)"
+          />
+          <span class="rack-grid-add-item-name" :title="rack.name">{{ rack.name }}</span>
+          <span class="rack-grid-add-item-meta">{{ rack.u_count || 0 }}U</span>
+        </div>
+        <div v-if="!filteredUnassignedRacks.length" class="rack-grid-add-empty">
+          {{ $t('cmdb.dcim.noUnassignedRack') }}
+        </div>
+      </div>
+      <template slot="footer">
+        <a-button @click="closeAddRacksModal">{{ $t('cancel') }}</a-button>
+        <a-button
+          type="primary"
+          :disabled="!selectedRackNames.length"
+          @click="confirmAddRacks"
+        >
+          {{ $t('cmdb.dcim.confirmAddRacks') }}{{ selectedRackNames.length ? ` (${selectedRackNames.length})` : '' }}
+        </a-button>
+      </template>
+    </a-modal>
   </div>
 </template>
 
 <script>
 import VueDraggableResizable from 'vue-draggable-resizable'
-import { message } from 'ant-design-vue'
-import { saveLayout, loadLayout } from '@/modules/cmdb/api/dcim'
 
 export default {
   name: 'RackGrid',
@@ -133,47 +202,60 @@ export default {
     rackList: {
       type: Array,
       default: () => []
+    },
+    // 当前布局页的坐标列表：[{ rackName, x, y }]
+    positions: {
+      type: Array,
+      default: () => []
+    },
+    // 未归属任何布局页的机架
+    unassignedRackList: {
+      type: Array,
+      default: () => []
+    },
+    hasUnsavedChanges: {
+      type: Boolean,
+      default: false
+    },
+    isSaving: {
+      type: Boolean,
+      default: false
+    },
+    layoutLoading: {
+      type: Boolean,
+      default: false
     }
   },
   data() {
     return {
-      itemsPerRow: 8, // 默认每行显示的机架数量
-      rackPositions: {}, // 用于每次拖拽结束后，暂存坐标
-      hasUnsavedChanges: false,
-      isLoading: false,
-      roomIdChange: false,
-      isWaitingLayout: true
+      itemsPerRow: 8,
+      addRackModalVisible: false,
+      modalSearchValue: '',
+      selectedRackNames: []
     }
   },
-  watch: {
-    roomId: {
-      deep: true,
-      handler(newid, oldid) {
-        if (oldid && oldid !== newid) {
-          this.rackPositions = {}
-          this.hasUnsavedChanges = false
-          this.roomIdChange = true
-          this.isWaitingLayout = true
-        }
-      }
-    },
-    rackList: {
-      deep: true,
-      handler(newValue) {
-        if (this.roomIdChange) {
-          // 2. 加载新机房的布局数据
-          this.initializePositions()
-          // 3. 重新渲染
-          this.$nextTick(() => {
-            this.$forceUpdate()
-          })
-          this.roomIdChange = false
-        }
-      }
-    }
-  },
-
   computed: {
+    positionMap() {
+      const map = {}
+      ;(this.positions || []).forEach((item) => {
+        if (item?.rackName) {
+          map[item.rackName] = {
+            x: Number(item.x) || 0,
+            y: Number(item.y) || 0
+          }
+        }
+      })
+      return map
+    },
+
+    filteredUnassignedRacks() {
+      const keyword = (this.modalSearchValue || '').trim().toLowerCase()
+      if (!keyword) {
+        return this.unassignedRackList || []
+      }
+      return (this.unassignedRackList || []).filter((rack) => (rack.name || '').toLowerCase().includes(keyword))
+    },
+
     containerStyle() {
       if (!this.rackList.length) {
         return {
@@ -212,67 +294,7 @@ export default {
       }
     }
   },
-
-  mounted() {
-    // 初始化位置数据
-    this.initializePositions()
-    // 监听容器大小变化
-    this.$nextTick(() => {
-      this.calculateItemsPerRow()
-    })
-  },
-
   methods: {
-    saveLayoutData() {
-      this.isLoading = true
-      const layoutData = {
-        rackPositions: Object.entries(this.rackPositions).map(([key, item], index) => ({
-          rackName: key,
-          x: item.x,
-          y: item.y
-        }))
-      }
-      saveLayout({ layoutName: this.roomId, layoutData: layoutData }).then(response => {
-        if (response.success) {
-          this.hasUnsavedChanges = false
-          message.success('布局保存成功')
-        } else {
-          message.error('布局保存失败')
-        }
-      }).catch(error => {
-        console.log(error)
-        message.error('布局保存失败')
-      }).finally(() => {
-        this.isLoading = false
-      })
-    },
-
-    async initializePositions() {
-      try {
-        const response = await loadLayout({ layoutName: this.roomId })
-        if (response.success && response.layout) {
-          const rackPositions = response.layout.layoutData?.rackPositions
-          rackPositions.forEach(pos => {
-            this.$set(this.rackPositions, pos.rackName, { x: pos.x, y: pos.y })
-          })
-        } else {
-          this.rackList.forEach((item, index) => {
-            this.$set(this.rackPositions, item.name, this.getDefaultPosition(index))
-          })
-        }
-      } catch (error) {
-        message.error('加载机架布局失败')
-      } finally {
-        this.hasUnsavedChanges = false
-        this.isWaitingLayout = false
-      }
-    },
-
-    calculateItemsPerRow() {
-      const containerWidth = this.$el?.clientWidth || 1000
-      this.itemsPerRow = Math.floor(containerWidth / 100) || 8
-    },
-
     getDefaultPosition(index) {
       const x = (index % this.itemsPerRow) * 100
       const y = Math.floor(index / this.itemsPerRow) * 120
@@ -280,15 +302,7 @@ export default {
     },
 
     getItemPosition(item, index) {
-      let position
-      // 获取位置
-      if (item.position) {
-        position = item.position
-      } else if (this.rackPositions[item.name]) {
-        position = this.rackPositions[item.name]
-      } else {
-        position = this.getDefaultPosition(index)
-      }
+      const position = this.positionMap[item.name] || this.getDefaultPosition(index)
       // 确保位置总是对齐到网格
       return {
         x: Math.round(position.x / 10) * 10,
@@ -296,52 +310,52 @@ export default {
       }
     },
 
-    onDragging(x, y, index) {
-      // 实时更新位置缓存
-      // this.$set(this.rackPositions, this.rackList[index].name, { x, y })
-    },
-
     onDragStop(x, y, index) {
       // 拖拽结束时强制对齐到网格
       const alignedX = Math.round(x / 10) * 10
       const alignedY = Math.round(y / 10) * 10
-      // 更新rack的位置数据
       const item = this.rackList[index]
-      // this.$set(item, 'position', { x: alignedX, y: alignedY })
-      this.$set(this.rackPositions, item.name, { x: alignedX, y: alignedY })
-      this.hasUnsavedChanges = true
-      // 如果坐标有调整，需要强制更新vue-draggable-resizable的位置
-      if (alignedX !== x || alignedY !== y) {
-        this.$nextTick(() => {
-          // 触发组件重新渲染，确保视觉位置与数据一致
-          this.$forceUpdate()
-        })
+      if (!item) {
+        return
       }
+      this.$emit('moveRack', {
+        rackName: item.name,
+        x: alignedX,
+        y: alignedY
+      })
+    },
+
+    openAddRacksModal() {
+      this.modalSearchValue = ''
+      this.selectedRackNames = []
+      this.addRackModalVisible = true
+    },
+
+    closeAddRacksModal() {
+      this.addRackModalVisible = false
+      this.modalSearchValue = ''
+      this.selectedRackNames = []
+    },
+
+    toggleRackName(name) {
+      const index = this.selectedRackNames.indexOf(name)
+      if (index > -1) {
+        this.selectedRackNames.splice(index, 1)
+      } else {
+        this.selectedRackNames.push(name)
+      }
+    },
+
+    confirmAddRacks() {
+      if (!this.selectedRackNames.length) {
+        return
+      }
+      this.$emit('addRacks', this.selectedRackNames.slice())
+      this.closeAddRacksModal()
     },
 
     openRackDetail(data) {
       this.$emit('openRackDetail', data)
-    }
-  },
-
-  beforeRouteLeave(to, from, next) {
-      if (this.hasUnsavedChanges) {
-      this.$confirm({
-        title: '未保存的更改',
-        content: '您有未保存的布局更改，是否要保存？',
-        okText: '保存',
-        cancelText: '不保存',
-        onOk: async () => {
-          this.saveLayoutData()
-          next()
-        },
-        onCancel: () => {
-          this.hasUnsavedChanges = false
-          next()
-        }
-      })
-    } else {
-      next()
     }
   }
 }
@@ -359,6 +373,16 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
+
+  &-add-count {
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 9px;
+    background: #F0F5FF;
+    color: #2F54EB;
+    font-size: 12px;
+    line-height: 18px;
+  }
 }
 
 .unsaved-indicator {
@@ -414,6 +438,22 @@ export default {
     text-align: center;
     transition: all 0.2s ease;
     box-sizing: border-box;
+
+    &-remove {
+      position: absolute;
+      left: 4px;
+      bottom: 3px;
+      z-index: 3;
+      font-size: 13px;
+      color: #86909C;
+      opacity: 0;
+      cursor: pointer;
+      transition: opacity 0.2s, color 0.2s;
+
+      &:hover {
+        color: #F53F3F;
+      }
+    }
 
     &-warning {
       display: flex;
@@ -620,11 +660,15 @@ export default {
       .rack-grid-item-btn {
         display: flex;
       }
+
+      .rack-grid-item-remove {
+        opacity: 1;
+      }
     }
   }
 
-  &-null {
-    padding-top: 150px;
+  &-empty {
+    padding-top: 120px;
     text-align: center;
     width: 100%;
 
@@ -634,11 +678,74 @@ export default {
 
     &-text {
       margin-top: 12px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      color: #86909C;
     }
   }
 
   .vdr {
     border: none !important;
   }
+}
+
+.rack-grid-loading {
+  padding-top: 120px;
+  text-align: center;
+
+  .loading-text {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #86909C;
+  }
+}
+
+.rack-grid-add-list {
+  margin-top: 12px;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid #F2F3F5;
+  border-radius: 4px;
+  padding: 4px;
+}
+
+.rack-grid-add-item {
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+  column-gap: 8px;
+
+  &:hover {
+    background-color: #F7F8FA;
+  }
+
+  &-active {
+    background-color: #F0F5FF;
+  }
+
+  &-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: #1D2129;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &-meta {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: #86909C;
+  }
+}
+
+.rack-grid-add-empty {
+  padding: 30px 0;
+  text-align: center;
+  font-size: 12px;
+  color: #86909C;
 }
 </style>

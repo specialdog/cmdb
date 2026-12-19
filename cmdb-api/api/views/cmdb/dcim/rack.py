@@ -1,5 +1,7 @@
 # -*- coding:utf-8 -*-
 
+import copy
+
 from flask import request, current_app
 
 from api.lib.cmdb.const import CMDB_QUEUE
@@ -38,21 +40,41 @@ class RackView(APIView):
     def delete(self, _id):
         RackManager().delete(_id)
 
-        data = request.get_json()
+        data = request.get_json() or {}
         layout_name = data.get('layoutName', '')
         rack_name = data.get('rackName', '')
         if not layout_name or not rack_name:
             return self.jsonify(ci_id=_id)
         layout = DcimRackLayout.get_by(layout_name=layout_name, first=True, to_dict=False)
-        if layout and layout.layout_data:
-            layout_data = layout.layout_data
+        if layout and isinstance(layout.layout_data, dict):
+            layout_data = copy.deepcopy(layout.layout_data)
+            changed = False
+
+            # 新版多页布局：pages[].rackPositions
+            pages = layout_data.get('pages')
+            if isinstance(pages, list):
+                for page in pages:
+                    if not isinstance(page, dict):
+                        continue
+                    positions = page.get('rackPositions')
+                    if not isinstance(positions, list):
+                        continue
+                    new_positions = [item for item in positions
+                                     if not (isinstance(item, dict) and item.get('rackName') == rack_name)]
+                    if len(new_positions) != len(positions):
+                        page['rackPositions'] = new_positions
+                        changed = True
+
+            # 兼容旧版单页布局：layoutData.rackPositions
             rack_positions = layout_data.get('rackPositions')
-            if rack_positions:
-                delete_index = -1
-                for index, item in enumerate(rack_positions):
-                    if item.get('rackName') == rack_name:
-                        delete_index = index
-                rack_positions.pop(delete_index)
+            if isinstance(rack_positions, list):
+                new_positions = [item for item in rack_positions
+                                 if not (isinstance(item, dict) and item.get('rackName') == rack_name)]
+                if len(new_positions) != len(rack_positions):
+                    layout_data['rackPositions'] = new_positions
+                    changed = True
+
+            if changed:
                 current_app.logger.info(layout_data)
                 layout.update(layout_name=layout_name, layout_data=layout_data)
 

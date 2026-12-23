@@ -20,16 +20,18 @@
               </span>
             </a-tooltip>
           </div>
-          <ops-icon
-            type="veops-edit"
-            class="rack-header-edit"
-            @click="clickEdit"
-          />
-          <ops-icon
-            type="veops-delete"
-            class="rack-header-delete"
-            @click="clickDelete"
-          />
+          <template v-if="!readonly">
+            <ops-icon
+              type="veops-edit"
+              class="rack-header-edit"
+              @click="clickEdit"
+            />
+            <ops-icon
+              type="veops-delete"
+              class="rack-header-delete"
+              @click="clickDelete"
+            />
+          </template>
         </div>
 
         <div class="rack-header-right">
@@ -58,6 +60,7 @@
             :deviceList="deviceList"
             :rackList="rackList"
             :networkInterfaceData="networkInterfaceData"
+            :readonly="readonly"
           />
         </a-tab-pane>
 
@@ -91,6 +94,7 @@
           />
         </a-tab-pane>
         <a-tab-pane
+          v-if="!readonly"
           key="rackImages"
           :tab="$t('cmdb.dcim.rackImages')"
         >
@@ -139,6 +143,11 @@ export default {
     rackList: {
       type: Array,
       default: () => []
+    },
+    // 只读模式：隐藏编辑/删除、上传机架图片，并禁用机架 U 位的拖拽/移除/迁移/添加设备
+    readonly: {
+      type: Boolean,
+      default: false
     }
   },
   data() {
@@ -317,13 +326,19 @@ export default {
       })
     },
 
+    close() {
+      if (this.visible) this.handleClose()
+    },
+
     handleClose() {
       this.rackId = 0
       this.tabActive = 'rackView'
       this.visible = false
+      this.$emit('close')
     },
 
     clickEdit() {
+      if (this.readonly) return
       this.$emit('openForm', {
         dcimType: DCIM_TYPE.RACK,
         parentId: this.roomId,
@@ -333,6 +348,7 @@ export default {
     },
 
     clickDelete() {
+      if (this.readonly) return
       const reqData = { roomId: this.roomId, rackName: this.rackData.name }
       this.$confirm({
         title: this.$t('warning'),

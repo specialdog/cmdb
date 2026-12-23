@@ -25,6 +25,7 @@
         v-if="!initLoading && rackCITYpe.id"
         ref="dcimMainRef"
         :roomId="treeKey"
+        :roomName="currentRoomName"
         :attrObj="allAttrList[DCIM_TYPE.RACK]"
         :rackCITYpe="rackCITYpe"
         :preferenceAttrList="rackPreferenceAttrList"
@@ -85,6 +86,12 @@ export default {
     }
 
     this.initLoading = false
+  },
+  computed: {
+    currentRoomName() {
+      const node = this.findNodeById(this.treeData, this.treeKey)
+      return node?.title || ''
+    }
   },
   provide() {
     return {

@@ -1,5 +1,5 @@
 /* eslint-disable */
-import { UserLayout, BasicLayout, RouteView } from '@/layouts'
+import { UserLayout, BasicLayout, BlankLayout, RouteView } from '@/layouts'
 import appConfig from '@/config/app'
 import { getAppAclRouter } from './utils'
 import store from '../store'
@@ -143,6 +143,20 @@ export const constantRouterMap = [
   {
     path: '/500',
     component: () => import(/* webpackChunkName: "fail" */ '@/views/exception/500'),
+  },
+  {
+    // 机房 3D 视图（新标签页打开，全屏无侧边栏）：/cmdb/dcim3d?roomId=<机房CI id>
+    path: '/cmdb/dcim3d',
+    component: BlankLayout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        name: 'cmdb_dcim3d_view',
+        meta: { title: '3D机房', keepAlive: false },
+        component: () => import(/* webpackChunkName: "cmdb_dcim3d" */ '@/modules/cmdb/views/dcim3d/index.vue'),
+      },
+    ],
   },
 
 ]

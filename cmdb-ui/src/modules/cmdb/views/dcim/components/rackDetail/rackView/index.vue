@@ -7,6 +7,7 @@
         :unitList="unitList"
         :rackId="rackData._id"
         :networkInterfaceData="networkInterfaceData"
+        :readonly="readonly"
         @migrateDevice="migrateDevice"
         @openDeviceForm="openDeviceForm"
         @draggable="handleDraggable"
@@ -22,6 +23,7 @@
         :unitList="unitList"
         :rackId="rackData._id"
         :networkInterfaceData="networkInterfaceData"
+        :readonly="readonly"
         @migrateDevice="migrateDevice"
         @openDeviceForm="openDeviceForm"
         @draggable="handleDraggable"
@@ -87,6 +89,10 @@ export default {
     networkInterfaceData: {
       type: Object,
       default: () => {}
+    },
+    readonly: {
+      type: Boolean,
+      default: false
     }
   },
   data() {
@@ -137,6 +143,7 @@ export default {
     },
 
     openDeviceForm(deviceData) {
+      if (this.readonly) return
       this.$refs.deviceFormRef.open(deviceData)
     },
 
@@ -145,6 +152,7 @@ export default {
       deviceId,
       oldUnitList
     }) {
+      if (this.readonly) return
       putDevice(
         this.rackData._id,
         deviceId,
@@ -160,6 +168,7 @@ export default {
     },
 
     migrateDevice(deviceId) {
+      if (this.readonly) return
       this.$refs.migrateModalRef.open({
         deviceId,
         rackId: this.rackData._id

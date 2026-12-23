@@ -952,6 +952,7 @@ if __name__ == "__main__":
         peerDevVal: 'click for detail',
         peerDevDesc: 'Description',
         peerDevPort: 'Uplink Port',
+        rack3D: '3D',
         localDevPort: 'Local Port',
         macAddress: 'MAC Address',
         ipAddress: 'IP Address',

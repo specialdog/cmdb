@@ -42,20 +42,6 @@
         @dragstop="(x, y) => onDragStop(x, y, index)"
       >
         <div class="rack-grid-item">
-          <div
-            v-if="item.u_slot_abnormal"
-            class="rack-grid-item-warning"
-          >
-            <a-icon
-              type="warning"
-              theme="filled"
-              class="rack-grid-item-warning-icon"
-            />
-            <span class="rack-grid-item-warning-text">
-              {{ $t('cmdb.dcim.unitAbnormal') }}
-            </span>
-          </div>
-
           <a-tooltip :title="$t('cmdb.dcim.removeFromPage')">
             <a-icon
               type="close-circle"
@@ -65,33 +51,35 @@
             />
           </a-tooltip>
 
-          <div class="rack-grid-item-header">
+          <!-- 顶部：左机柜类型，右备注（超长截断） -->
+          <div class="rack-grid-item-top">
+            <div v-if="getRackType(item)" class="rack-grid-item-type">
+              {{ getRackType(item) }}
+            </div>
+            <a-tooltip v-if="getRackRemark(item)" :title="getRackRemark(item)">
+              <div class="rack-grid-item-remark">{{ getRackRemark(item) }}</div>
+            </a-tooltip>
+          </div>
+
+          <!-- 中间：机架编号；空调、柱子显示去掉尾部数字的名称 -->
+          <div class="rack-grid-item-center">
             <a-tooltip :title="item.name">
-              <div class="rack-grid-item-name">
+              <div
+                v-if="isNonRack(item)"
+                class="rack-grid-item-text"
+              >
+                {{ item.name.replace(/\d+$/, '') }}
+              </div>
+              <div
+                v-else
+                :class="['rack-grid-item-code', getRackCodeClass(item.name)]"
+              >
                 {{ item.name }}
               </div>
             </a-tooltip>
-            <div class="rack-grid-item-store">
-              {{ `${item.u_count || 0}U` }}
-            </div>
           </div>
 
-          <!-- 如果是空调或柱子，显示名称文字 -->
-          <div
-            v-if="item.name.includes('空调') || item.name.includes('柱子')"
-            class="rack-grid-item-text"
-          >
-            {{ item.name.replace(/\d+$/, '') }}
-          </div>
-
-          <!-- 否则显示机柜图片 -->
-          <img
-            v-else
-            class="rack-grid-item-img"
-            :src="require(`@/modules/cmdb/assets/dcim/rack.png`)"
-          />
-
-          <div v-if="!item.name.includes('空调') && !item.name.includes('柱子')" class="rack-grid-item-data">
+          <div v-if="!isNonRack(item)" class="rack-grid-item-data">
             <ops-icon
               type="a-veops-device2"
               class="rack-grid-item-data-icon"
@@ -295,6 +283,32 @@ export default {
     }
   },
   methods: {
+    getRackType(item) {
+      const value = String(item?.rack_type ?? '').trim()
+      // 普通柜占大多数，不展示，避免干扰；仅展示其他机柜类型
+      return value === '普通柜' ? '' : value
+    },
+
+    getRackRemark(item) {
+      return String(item?.comments ?? '').trim()
+    },
+
+    isNonRack(item) {
+      const name = item?.name || ''
+      return name.includes('空调') || name.includes('柱子')
+    },
+
+    getRackCodeClass(name) {
+      const length = (name || '').length
+      if (length > 9) {
+        return 'rack-grid-item-code-longer'
+      }
+      if (length > 6) {
+        return 'rack-grid-item-code-long'
+      }
+      return ''
+    },
+
     getDefaultPosition(index) {
       const x = (index % this.itemsPerRow) * 100
       const y = Math.floor(index / this.itemsPerRow) * 120
@@ -425,6 +439,9 @@ export default {
     width: 102.5px;  // 原尺寸的一半
     height: 109.5px;  // 原尺寸的一半
     flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     background-color: #F9FBFF;
     border-radius: 4px;
     border: 1px solid #888888;
@@ -455,101 +472,86 @@ export default {
       }
     }
 
-    &-warning {
-      display: flex;
-      align-items: center;
-      padding: 1px 3px;  // 缩小padding
-      background-color: #FFDEBF;
-      border-radius: 2px;
-      width: max-content;
-      font-size: 10px;  // 缩小字体
-
-      position: absolute;
-      top: 15px;  // 调整位置
-      left: 50%;
-      transform: translateX(-50%);
-
-      &-icon {
-        font-size: 10px;  // 缩小图标
-        color: #FF7D00;
-        margin-right: 1px;
-      }
-
-      &-text {
-        font-size: 10px;  // 缩小字体
-        font-weight: 400;
-        color: #FF7D00;
-      }
-
-      &::after {
-        content: '';
-        position: absolute;
-        bottom: -3px;  // 调整箭头位置
-        left: 50%;
-        margin-left: -3px;
-
-        width: 0;
-        height: 0;
-        border-left: 3px solid transparent;
-        border-right: 3px solid transparent;
-        border-top: 3px solid #FFDEBF;
-      }
-    }
-
-    &-header {
-      width: 100%;
-      height: 12px;  // 缩小高度
-      background-color: #8FB9F712;
+    &-top {
+      flex-shrink: 0;
+      height: 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      column-gap: 4px;
     }
 
-    &-name {
-      height: 12px;  // 缩小高度
-      line-height: 12px;
+    &-type {
+      flex-shrink: 0;
+      height: 16px;
+      line-height: 16px;
+      padding: 0 8px 0 5px;
       border-bottom-right-radius: 12px;
-      padding-left: 4px;  // 缩小padding
-      padding-right: 8px;
       background-color: #4E5969;
-
-      font-size: 10px;  // 缩小字体
+      font-size: 10px;
       font-weight: 700;
       color: #FFFFFF;
+      white-space: nowrap;
+      transition: background-color 0.2s;
+    }
+
+    &-remark {
+      flex: 1;
+      min-width: 0;
+      padding-right: 4px;
+      font-size: 10px;
+      line-height: 16px;
+      color: #86909C;
+      text-align: right;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      text-wrap: nowrap;
     }
 
-    &-store {
-      padding-right: 5px;  // 缩小padding
-      font-size: 10px;  // 缩小字体
-      font-weight: 400;
-      color: #2F54EB;
-      margin-left: 6px;
+    &-center {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
     }
 
-    &-img {
-      height: 56px;  // 缩小图片
-      margin-top: 8px;
-      transition: all 0.2s;
+    &-code {
+      max-width: 100%;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: #4E5969;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.1s;
+
+      &-long {
+        font-size: 17px;
+      }
+
+      &-longer {
+        font-size: 14px;
+      }
     }
 
     &-text {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-
+      max-width: 100%;
       font-size: 24px;
       font-weight: 700;
+      line-height: 1.2;
       color: #4E5969;
-      transition: all 0.1s;
+      transition: font-size 0.1s;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     &-data {
-      margin-top: 8px;  // 缩小间距
+      flex-shrink: 0;
+      margin-bottom: 9px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -632,13 +634,12 @@ export default {
       z-index: 5;
       border-color: #2F54EB;  // hover时边框变色
 
-      .rack-grid-item-name {
+      .rack-grid-item-type {
         background-color: #2F54EB;
       }
 
-      .rack-grid-item-img {
-        margin-top: 4px;
-        height: 64px;  // 缩小hover图片
+      .rack-grid-item-code {
+        color: #2F54EB;
       }
 
       .rack-grid-item-text {
@@ -646,8 +647,6 @@ export default {
       }
 
       .rack-grid-item-data {
-        margin-top: 5px;
-
         &-icon {
           display: none;
         }

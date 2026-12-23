@@ -75,6 +75,16 @@
           </div>
 
           <a-button
+            v-if="dcim3dModel"
+            type="primary"
+            ghost
+            @click="open3D"
+          >
+            <a-icon type="deployment-unit" />
+            {{ $t('cmdb.dcim.rack3D') }}
+          </a-button>
+
+          <a-button
             type="primary"
             class="ops-button-ghost"
             ghost
@@ -153,6 +163,7 @@
 
 <script>
 import { DCIM_TYPE } from '../../constants.js'
+import { findModelByRoomName } from '@/modules/cmdb/views/dcim3d/models.js'
 import { getDCIMRacks, loadLayout, saveLayout } from '@/modules/cmdb/api/dcim.js'
 
 import DCIMStats from './dcimStats.vue'
@@ -174,6 +185,11 @@ export default {
   },
   props: {
     roomId: {
+      type: String,
+      default: ''
+    },
+    // 当前选中机房节点的名称，用于判断是否有对应的 3D 模型
+    roomName: {
       type: String,
       default: ''
     },
@@ -229,6 +245,10 @@ export default {
     }
   },
   computed: {
+    dcim3dModel() {
+      return findModelByRoomName(this.roomName)
+    },
+
     layoutPages() {
       return this.layoutDoc.pages || []
     },
@@ -722,6 +742,16 @@ export default {
 
     openFrontBoard() {
       this.frontBoardVisible = true
+    },
+
+    open3D() {
+      if (!this.dcim3dModel) return
+      const { href } = this.$router.resolve({
+        name: 'cmdb_dcim3d_view',
+        query: { roomId: this.roomId }
+      })
+      // 新标签页打开；固定 target 名，重复点击复用同一个标签页
+      window.open(href, 'cmdb_dcim3d')
     },
 
     openRackDetail(data) {

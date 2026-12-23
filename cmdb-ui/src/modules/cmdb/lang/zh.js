@@ -942,6 +942,7 @@ if __name__ == "__main__":
         loadingRackDevice: '正在加载机架设备',
         rackLayoutGrid: '机架布局视图',
         frontBoard: '前视图总览',
+        rack3D: '3D',
         usedUnitCount: '已占用U数',
         totalPower: '总功率',
         uploadImages: '上传图片',
